@@ -20,17 +20,17 @@ public class EmailService {
   @Value("${app.mail.from:apparel@bhawesh.shop}")
   private String fromEmail;
 
-  @Value("${app.mail.sender-name:Ladies Apparel}")
+  @Value("${app.mail.sender-name:Fab Inn Readymade}")
   private String senderName;
 
   // Theme Tokens
-  private static final String WINE = "#7A2E38";
-  private static final String WINE_DARK = "#5E2129";
-  private static final String WINE_LIGHT = "#93414C";
-  private static final String BLUSH = "#F1DDE0";
-  private static final String IVORY = "#FAF7F2";
-  private static final String INK = "#2B2420";
-  private static final String GOLD = "#C9A24B";
+  private static final String WINE = "#D94F98";
+  private static final String WINE_DARK = "#BE3D83";
+  private static final String WINE_LIGHT = "#F7D4E7";
+  private static final String BLUSH = "#FFF0F7";
+  private static final String IVORY = "#FFFCFA";
+  private static final String INK = "#473A44";
+  private static final String GOLD = "#E9D6AD";
 
   // Petal Border Radius (Signature UI Motif)
   private static final String RADIUS_PETAL = "28px 8px 28px 8px";
@@ -47,7 +47,7 @@ public class EmailService {
         <div style="text-align:center; margin: 32px 0;">
           <div style="display:inline-block; font-family:'Fraunces', Georgia, 'Times New Roman', serif; font-size:36px; font-weight:700;
                       letter-spacing:10px; color:%s; background-color:%s; padding:18px 36px;
-                      border-radius:%s; border:1px solid rgba(122,46,56,0.2); box-shadow:0 4px 16px -2px rgba(122,46,56,0.15);">
+                      border-radius:%s; border:1px solid rgba(217,79,152,0.2); box-shadow:0 4px 16px -2px rgba(217,79,152,0.15);">
             %s
           </div>
         </div>
@@ -71,7 +71,7 @@ public class EmailService {
 
         <table role="presentation" style="width:100%%; border-collapse:collapse; margin-bottom:28px;">
           <tr>
-            <td style="padding:22px 24px; background-color:%s; border-radius:%s; border:1px solid rgba(122,46,56,0.12);">
+            <td style="padding:22px 24px; background-color:%s; border-radius:%s; border:1px solid rgba(217,79,152,0.12);">
               <table role="presentation" style="width:100%%; border-collapse:collapse;">
                 <tr>
                   <td style="padding-bottom:14px;">
@@ -80,7 +80,7 @@ public class EmailService {
                   </td>
                 </tr>
                 <tr>
-                  <td style="border-top:1px solid rgba(122,46,56,0.15); padding-top:14px;">
+                  <td style="border-top:1px solid rgba(217,79,152,0.15); padding-top:14px;">
                     <p style="margin:0 0 4px; font-size:11px; letter-spacing:1.5px; text-transform:uppercase; font-weight:600; color:%s;">Grand Total</p>
                     <p style="margin:0; font-family:'Fraunces', Georgia, serif; font-size:24px; font-weight:700; color:%s;">₹%s</p>
                   </td>
@@ -93,7 +93,7 @@ public class EmailService {
         <div style="text-align:center; margin: 28px 0 20px;">
           <a href="https://apparel.bhawesh.shop/orders/%s"
              style="display:inline-block; background-color:%s; color:%s; font-family:'Manrope', Arial, sans-serif; font-size:13px; font-weight:600;
-                    letter-spacing:0.5px; text-decoration:none; padding:14px 28px; border-radius:%s; box-shadow:0 4px 16px -2px rgba(122,46,56,0.3);">
+                    letter-spacing:0.5px; text-decoration:none; padding:14px 28px; border-radius:%s; box-shadow:0 4px 16px -2px rgba(217,79,152,0.3);">
             Track Your Order &rarr;
           </a>
         </div>
@@ -119,7 +119,7 @@ public class EmailService {
         <div style="text-align:center; margin: 32px 0;">
           <span style="display:inline-block; font-family:'Manrope', Arial, sans-serif; font-size:13px; font-weight:700;
                        letter-spacing:1.5px; text-transform:uppercase; color:%s; background-color:%s;
-                       padding:10px 24px; border-radius:%s; border:1px solid rgba(122,46,56,0.2);">
+                       padding:10px 24px; border-radius:%s; border:1px solid rgba(217,79,152,0.2);">
             %s
           </span>
         </div>
@@ -147,23 +147,23 @@ public class EmailService {
     String body = """
         <p style="margin:0 0 16px; font-size:15px; color:%s;">Dear %s,</p>
         <p style="margin:0 0 20px; font-size:15px; line-height:1.6; color:%s;">
-          Welcome to the Ladies Apparel family. We are thrilled to have you with us!
+          Welcome to the Fab Inn Readymade family. We are thrilled to have you with us!
         </p>
         <p style="margin:0 0 24px; font-size:15px; line-height:1.6; color:%s;">
-          Discover our signature collections of handcrafted Indian ethnic weaves and contemporary silhouettes designed to be lived in.
+          Explore ready-made styles and contact us for custom or wholesale enquiries.
         </p>
 
         <div style="text-align:center; margin: 32px 0;">
           <a href="https://apparel.bhawesh.shop/products"
              style="display:inline-block; background-color:%s; color:%s; font-family:'Manrope', Arial, sans-serif; font-size:13px; font-weight:600;
-                    letter-spacing:0.5px; text-decoration:none; padding:14px 30px; border-radius:%s; box-shadow:0 4px 16px -2px rgba(122,46,56,0.3);">
+                    letter-spacing:0.5px; text-decoration:none; padding:14px 30px; border-radius:%s; box-shadow:0 4px 16px -2px rgba(217,79,152,0.3);">
             Explore the Collection
           </a>
         </div>
         """
         .formatted(INK, escape(fullName), INK, INK, WINE, IVORY, RADIUS_PETAL_SM);
 
-    send(toEmail, "Welcome to Ladies Apparel", wrap("Welcome to the Atelier", "Crafted for Elegance", body));
+    send(toEmail, "Welcome to Fab Inn Readymade", wrap("Welcome to Fab Inn Readymade", "Better for Tomorrow", body));
   }
 
   private void send(String toEmail, String subject, String htmlBody) {
@@ -215,13 +215,13 @@ public class EmailService {
               <td align="center">
 
                 <!-- Main Card Container -->
-                <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0" style="max-width:520px; width:100%%; background-color:#FFFFFF; border-radius:%s; overflow:hidden; box-shadow:0 8px 32px -4px rgba(43,36,32,0.08); border:1px solid rgba(43,36,32,0.06);">
+                <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0" style="max-width:520px; width:100%%; background-color:#FFFFFF; border-radius:%s; overflow:hidden; box-shadow:0 8px 32px -4px rgba(71,58,68,0.08); border:1px solid rgba(71,58,68,0.06);">
 
-                  <!-- Header Banner with Locked #5E2129 -->
+                  <!-- Fab Inn Readymade brand header -->
                   <tr>
                     <td style="background-color:%s; background-image:linear-gradient(%s, %s); padding:36px 32px 32px; text-align:center;">
                       <p style="margin:0 0 6px; font-family:'Manrope', Arial, sans-serif; font-size:11px; letter-spacing:2px; text-transform:uppercase; color:%s; font-weight:600;">%s</p>
-                      <h1 style="margin:0; font-family:'Fraunces', Georgia, serif; font-size:28px; line-height:1.2; font-weight:700; color:%s; letter-spacing:0.5px;">Ladies Apparel</h1>
+                      <h1 style="margin:0; font-family:'Fraunces', Georgia, serif; font-size:28px; line-height:1.2; font-weight:700; color:%s; letter-spacing:0.5px;">Fab Inn Readymade</h1>
                     </td>
                   </tr>
 
@@ -242,10 +242,10 @@ public class EmailService {
 
                   <!-- Trust Footer Elements -->
                   <tr>
-                    <td style="padding:24px 32px; background-color:%s; border-top:1px solid rgba(43,36,32,0.05); text-align:center;">
-                      <p style="margin:0 0 8px; font-size:12px; font-weight:600; color:%s; letter-spacing:0.5px;">LADIES APPAREL &middot; JAIPUR, INDIA</p>
+                    <td style="padding:24px 32px; background-color:%s; border-top:1px solid rgba(71,58,68,0.05); text-align:center;">
+                      <p style="margin:0 0 8px; font-size:12px; font-weight:600; color:%s; letter-spacing:0.5px;">FAB INN READYMADE</p>
                       <p style="margin:0; font-size:11px; color:#8C827A; line-height:1.5;">
-                        &copy; 2026 Ladies Apparel. All rights reserved.<br>
+                        &copy; 2026 Fab Inn Readymade. All rights reserved.<br>
                         This is an automated operational notification. Please do not reply directly to this email.
                       </p>
                     </td>
