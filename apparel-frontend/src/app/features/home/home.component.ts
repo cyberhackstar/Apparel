@@ -34,7 +34,7 @@ export class HomeComponent implements OnInit {
   }
 
   private whatsappUrl(message: string): string {
-    const number = this.whatsappNumber.replace(/\\D/g, '');
+    const number = this.whatsappNumber.replace(/\D/g, '');
     return `https://wa.me/${number}?text=${encodeURIComponent(message)}`;
   }
 
