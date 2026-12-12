@@ -1,6 +1,6 @@
-# Ladies Apparel — E-Commerce Backend
+# Fab Inn Readymade — E-Commerce Backend
 
-Production-grade Spring Boot monolith powering a D2C ladies-apparel e-commerce platform.
+Spring Boot e-commerce backend for the Fab Inn Readymade storefront.
 
 **Stack:** Java 21 · Spring Boot 3.3 · PostgreSQL · Spring Security (JWT) · Razorpay · Cloudinary · JavaMailSender
 
@@ -125,6 +125,6 @@ All `/api/admin/**` routes require an `ADMIN` or `SUPER_ADMIN` JWT role. Admin u
 
 - A versioned baseline database migration is not present in this repository. Existing deployments must retain their existing schema. A fresh database is not ready for production merely by setting `ddl-auto: validate`; create and review a baseline migration against the approved schema, then test it against both an empty PostgreSQL database and a copy of the current database before a first production install.
 - Partial Razorpay refunds are intentionally rejected. The current persistence model stores one refund ID and no cumulative-refund ledger. Add that ledger and a versioned database migration before enabling partial refunds.
-- Set `whatsappNumber` in `apparel-frontend/src/environments/environment.prod.ts` to the store owner's WhatsApp number (digits only with country code) before the production frontend build. The Custom Order and Wholesale Order CTAs remain hidden while it is blank.
+- The Fab Inn Readymade storefront uses the business WhatsApp number configured in `apparel-frontend/src/environments/environment.prod.ts`. Confirm the contact number with the owner before release.
 - Set `RATE_LIMIT_TRUSTED_PROXIES` to the actual reverse-proxy peer IPs (comma separated) only when those proxies overwrite inbound `X-Forwarded-For`. Do not trust direct client forwarding headers.
 - The backend image activates the `prod` profile and listens on container port `8080`; provide all required production environment variables at runtime.
