@@ -1,0 +1,12 @@
+# Netlify build configuration for the Angular storefront.
+# Paths are relative to the base directory (apparel-frontend).
+[build]
+  base = "apparel-frontend"
+  command = "yarn build"
+  publish = "dist/apparel-frontend/browser"
+
+# Angular uses client-side routing; serve index.html for deep links.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
