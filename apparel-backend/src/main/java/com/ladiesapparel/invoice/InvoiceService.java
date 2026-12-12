@@ -17,8 +17,8 @@ import java.time.format.DateTimeFormatter;
 @Service
 public class InvoiceService {
 
-    private static final Color WINE = new Color(122, 46, 56);
-    private static final Color LIGHT_GREY = new Color(245, 245, 243);
+    private static final Color WINE = new Color(217, 79, 152);
+    private static final Color LIGHT_GREY = new Color(255, 240, 247);
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("dd MMM yyyy")
             .withZone(ZoneId.of("Asia/Kolkata"));
 
@@ -35,7 +35,7 @@ public class InvoiceService {
             Font smallFont = new Font(Font.HELVETICA, 8, Font.NORMAL, Color.GRAY);
 
             // Header
-            Paragraph title = new Paragraph("Ladies Apparel", titleFont);
+            Paragraph title = new Paragraph("Fab Inn Readymade", titleFont);
             document.add(title);
             document.add(new Paragraph("TAX INVOICE", headingFont));
             document.add(Chunk.NEWLINE);
@@ -108,7 +108,7 @@ public class InvoiceService {
 
             Paragraph footer = new Paragraph(
                     "This is a computer-generated invoice and does not require a signature.\n" +
-                            "For queries, contact support@ladiesapparel.com",
+                            "For queries, WhatsApp us at +91 77260 05693",
                     smallFont);
             footer.setAlignment(Element.ALIGN_CENTER);
             document.add(footer);
