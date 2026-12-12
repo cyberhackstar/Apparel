@@ -60,6 +60,7 @@ app:
 
   mail:
     from: ${MAIL_FROM}
+    sender-name: ${MAIL_SENDER_NAME:Fab Inn Readymade}
 
   super-admin:
     full-name: ${SUPER_ADMIN_NAME:Super Admin}
