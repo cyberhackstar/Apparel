@@ -1,4 +1,4 @@
-name: Build & Deploy Apparel Frontend
+name: Build & Deploy Fab Inn Frontend
 
 on:
   push:
@@ -37,5 +37,5 @@ jobs:
           username: ${{ secrets.VM_USER }}
           key: ${{ secrets.VM_SSH_KEY }}
           source: "apparel-frontend/dist/apparel-frontend/browser/*"
-          target: "/var/www/apparel"
+          target: "/var/www/fabinn"
           strip_components: 4
