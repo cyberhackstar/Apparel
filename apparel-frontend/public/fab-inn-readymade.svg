@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 520" role="img" aria-labelledby="title desc">
+  <title id="title">Fab Inn Readymade</title>
+  <desc id="desc">Fab Inn Readymade — Better for Tomorrow</desc>
+  <defs>
+    <linearGradient id="hanger" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#E52387"/><stop offset=".52" stop-color="#C66BAE"/><stop offset="1" stop-color="#A9DDE9"/>
+    </linearGradient>
+    <linearGradient id="word" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#D92E8C"/><stop offset="1" stop-color="#A8CFE1"/>
+    </linearGradient>
+  </defs>
+  <g fill="none" stroke="url(#hanger)" stroke-width="15" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M350 34c0-20 16-30 32-20 16 10 14 29 2 42-13 13-34 19-34 45"/>
+    <path d="M350 101c-51 10-107 36-160 62-57 28-111 54-137 71-16 11-23 25-18 34 6 11 24 8 43-1l272-139 272 139c19 9 37 12 43 1 5-9-2-23-18-34-26-17-80-43-137-71-53-26-109-52-160-62"/>
+  </g>
+  <text x="350" y="317" text-anchor="middle" font-family="Allura, 'Brush Script MT', cursive" font-style="italic" font-size="145" fill="url(#word)">Fab inn</text>
+  <text x="350" y="392" text-anchor="middle" font-family="Manrope, Arial, sans-serif" font-weight="600" font-size="36" letter-spacing="13" fill="#554653">READYMADE</text>
+  <text x="350" y="469" text-anchor="middle" font-family="Allura, 'Brush Script MT', cursive" font-style="italic" font-size="48" fill="#C63A86">Better for Tomorrow</text>
+</svg>

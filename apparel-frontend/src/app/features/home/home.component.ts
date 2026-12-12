@@ -26,11 +26,11 @@ export class HomeComponent implements OnInit {
   readonly whatsappNumber = environment.whatsappNumber;
 
   get customOrderUrl(): string {
-    return this.whatsappUrl('Hello! I would like to enquire about a custom / made-to-measure order.');
+    return this.whatsappUrl('Hello Fab Inn Readymade! I would like to enquire about a custom / made-to-measure order.');
   }
 
   get wholesaleOrderUrl(): string {
-    return this.whatsappUrl('Hello! I would like to enquire about a wholesale / bulk order.');
+    return this.whatsappUrl('Hello Fab Inn Readymade! I would like to enquire about a wholesale / bulk order.');
   }
 
   private whatsappUrl(message: string): string {
