@@ -15,17 +15,15 @@ public class ServiceabilityService {
     private final ServiceablePincodeRepository repository;
 
     /**
-     * If the admin hasn't configured any serviceable pincodes yet, every pincode is
-     * treated as serviceable by default (COD-eligible, 5-day estimate) — so checkout
-     * never breaks before the admin has had a chance to set up their delivery zones.
+     * Fail closed until delivery zones are configured. In particular, COD is available
+     * only when the selected pincode has an active row explicitly enabling COD.
      */
     public ServiceabilityResponse check(String pincode) {
         if (repository.count() == 0) {
             return ServiceabilityResponse.builder()
                     .pincode(pincode)
-                    .serviceable(true)
-                    .codAvailable(true)
-                    .estimatedDeliveryDays(5)
+                    .serviceable(false)
+                    .codAvailable(false)
                     .build();
         }
 

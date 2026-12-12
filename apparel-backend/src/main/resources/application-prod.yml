@@ -81,6 +81,9 @@ app:
   cod:
     max-order-value: ${COD_MAX_ORDER_VALUE:5000}
 
+  rate-limit:
+    trusted-proxies: ${RATE_LIMIT_TRUSTED_PROXIES:127.0.0.1,::1}
+
   returns:
     window-days: ${RETURN_WINDOW_DAYS:7}
 
@@ -109,6 +112,10 @@ logging:
     com.ladiesapparel: INFO
 
 management:
+  endpoints:
+    web:
+      exposure:
+        include: health
   endpoint:
     health:
-      show-details: always
+      show-details: when-authorized

@@ -92,7 +92,7 @@ public class AuthService {
         smsService.sendOtpSms(user.getPhone(), otp);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = BadCredentialsException.class)
     public AuthResponse login(LoginRequest request) {
         User user = userRepository.findByEmail(request.getEmail())
                 .orElseThrow(() -> ApiException.unauthorized("Invalid email or password"));
@@ -131,15 +131,18 @@ public class AuthService {
     }
 
     public AuthResponse refreshAccessToken(RefreshTokenRequest request) {
-        User user = refreshTokenService.verifyAndRotate(request.getRefreshToken());
+        RefreshTokenService.Rotation rotation = refreshTokenService.verifyAndRotate(request.getRefreshToken());
+        User user = rotation.user();
         String newAccessToken = jwtUtil.generateToken(user.getEmail(), user.getRole().name());
-        // keep the same refresh token alive until it naturally expires (simple rotation policy)
-        return buildAuthResponse(user, newAccessToken, request.getRefreshToken());
+        return buildAuthResponse(user, newAccessToken, rotation.refreshToken());
     }
 
     public void forgotPassword(ForgotPasswordRequest request) {
-        User user = userRepository.findByEmail(request.getEmail())
-                .orElseThrow(() -> ApiException.notFound("No account found with this email"));
+        // Do not disclose whether an email address is registered.
+        User user = userRepository.findByEmail(request.getEmail()).orElse(null);
+        if (user == null) {
+            return;
+        }
 
         String otp = otpService.generateOtp(user.getEmail(), OtpPurpose.FORGOT_PASSWORD);
         emailService.sendOtpEmail(user.getEmail(), otp, "Password Reset");
@@ -158,6 +161,7 @@ public class AuthService {
         user.setFailedLoginAttempts(0);
         user.setLockedUntil(null);
         userRepository.save(user);
+        refreshTokenService.revokeAllForUser(user.getId());
     }
 
     private void registerFailedLoginAttempt(User user) {

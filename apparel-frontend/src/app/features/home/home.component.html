@@ -108,3 +108,21 @@
     </div>
   </section>
 }
+
+
+<!-- Direct custom and wholesale enquiries (WhatsApp number is configured per deployment). -->
+@if (whatsappNumber) {
+  <section class="max-w-7xl mx-auto px-6 py-14">
+    <div class="rounded-petal bg-blush/40 p-7 md:p-10 text-center">
+      <p class="eyebrow mb-2">Made for your needs</p>
+      <h2 class="font-display text-2xl md:text-3xl mb-3">Looking for something special?</h2>
+      <p class="font-body text-sm text-ink/60 mb-6">Talk to us directly about custom outfits or bulk and reseller orders.</p>
+      <div class="flex flex-col sm:flex-row justify-center gap-3">
+        <a [href]="customOrderUrl" target="_blank" rel="noopener noreferrer"
+           class="btn-primary inline-flex justify-center">Custom Order on WhatsApp</a>
+        <a [href]="wholesaleOrderUrl" target="_blank" rel="noopener noreferrer"
+           class="btn-secondary inline-flex justify-center">Wholesale Order on WhatsApp</a>
+      </div>
+    </div>
+  </section>
+}

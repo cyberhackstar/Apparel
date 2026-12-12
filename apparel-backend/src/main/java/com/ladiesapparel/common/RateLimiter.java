@@ -26,7 +26,7 @@ public class RateLimiter {
 
         Long count = redisTemplate.opsForValue().increment(redisKey);
         if (count == null) {
-            return true; // fail-open if Redis is unreachable — don't take the whole site down
+            return false; // A null increment must never silently bypass an authentication rate limit.
         }
 
         if (count == 1L) {

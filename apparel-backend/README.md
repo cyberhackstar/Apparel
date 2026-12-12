@@ -29,12 +29,12 @@ Production-grade Spring Boot monolith powering a D2C ladies-apparel e-commerce p
 | `security` / `config` / `common` | JWT filter chain, rate limiting, audit logging, exception handling, shared response wrappers |
 
 ### Hardening added on top of the core feature set
-- **Refresh tokens** — short-lived access tokens + a rotating refresh token (`POST /api/auth/refresh-token`), so sessions don't force a re-login every 24h.
+- **Refresh tokens** — one-time rotating refresh tokens; each successful refresh revokes the presented token and issues a new one.
 - **Account lockout** — 5 failed logins locks the account for 15 minutes; admins can also hard-block an account (`PATCH /api/admin/customers/{id}/block`).
-- **Rate limiting** on login/register/OTP endpoints (in-memory sliding window; swap for Redis+Bucket4j if you scale past one instance).
+- **Rate limiting** on login/register/OTP endpoints using shared Redis counters. Requests fail closed with HTTP 503 when Redis is unavailable. Only configured trusted reverse proxies may supply the client IP via `X-Forwarded-For`.
 - **Audit logging** — every mutating `/api/admin/**` request is recorded (who, what, when) — `GET /api/admin/audit-logs`.
 - **Swagger/OpenAPI** — interactive docs at `/swagger-ui.html`, with a JWT bearer-auth button built in.
-- **Docker** — `Dockerfile` + `docker-compose.yml` included (backend + Postgres).
+- **Docker** — multi-stage `Dockerfile` for the production Spring profile (backend image only).
 - **Order-status emails** — customers are now emailed on Shipped / Out for Delivery / Delivered / Cancelled, not just at order placement.
 
 
@@ -54,28 +54,39 @@ Production-grade Spring Boot monolith powering a D2C ladies-apparel e-commerce p
 CREATE DATABASE ladies_apparel_db;
 ```
 
-### 3. Configure `src/main/resources/application.yml`
-Fill in real values for:
-- `spring.datasource.password`
-- `spring.mail.username` / `spring.mail.password` (Gmail App Password, not your real password)
-- `app.jwt.secret` — any long random string (256-bit+)
-- `cloudinary.*`
-- `razorpay.*` (key-id, key-secret, webhook-secret — webhook-secret must match what you set in Razorpay Dashboard → Webhooks)
+### 3. Configure production environment variables
+
+Production configuration is in `src/main/resources/application-prod.yml`. The Docker image activates the `prod` profile by default and listens on port `8080`. Supply the required database, Redis, JWT, mail, Razorpay, Cloudinary, Google and super-admin variables through the deployment environment. Never commit a `.env` file or credentials.
+
+Required environment variables:
+- Database: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`
+- Redis: `REDIS_HOST` (plus optional `REDIS_PORT`, `REDIS_USERNAME`, `REDIS_PASSWORD`)
+- Security: `JWT_SECRET` (at least 256 bits), `CORS_ALLOWED_ORIGINS`
+- Initial super-admin: `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD` (optional `SUPER_ADMIN_NAME`, `SUPER_ADMIN_PHONE`)
+- Email: `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` (optional `MAIL_HOST`, `MAIL_PORT`)
+- Razorpay: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` (webhook secret must match Razorpay Dashboard → Webhooks)
+- Cloudinary: `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
+- Google sign-in: `CLIENT_ID`
+- Optional rate-limit proxy allow-list: `RATE_LIMIT_TRUSTED_PROXIES` (comma-separated proxy peer IPs; only when the proxy overwrites `X-Forwarded-For`)
+
+Optional business-rule overrides are `FREE_SHIPPING_ABOVE`, `FLAT_SHIPPING_CHARGE`, `COD_MAX_ORDER_VALUE`, `RETURN_WINDOW_DAYS`, `JWT_ACCESS_TOKEN_EXPIRATION`, `JWT_REFRESH_TOKEN_EXPIRATION`, `OTP_EXPIRY_MINUTES`, and `OTP_LENGTH`.
 
 ### 4. Run
 
 **Option A — Maven directly:**
+
+Provide the variables above and activate the production profile:
 ```bash
-mvn spring-boot:run
+SPRING_PROFILES_ACTIVE=prod mvn spring-boot:run
 ```
 
-**Option B — Docker Compose (backend + Postgres in containers):**
+**Option B — Docker:**
 ```bash
-docker compose up --build
+docker build -t apparel-backend:local .
+docker run --env-file .env -p 8080:8080 apparel-backend:local
 ```
-(Fill in real secrets via environment variables or a `.env` file before doing this for anything beyond local testing — don't bake credentials into the image.)
 
-The API starts on `http://localhost:8080`. Tables are auto-created via `hibernate.ddl-auto: update`. Interactive API docs: `http://localhost:8080/swagger-ui.html`.
+The API listens on `http://localhost:8080`. Interactive API docs: `http://localhost:8080/swagger-ui.html`. Production uses `hibernate.ddl-auto: validate`; it does not create or update tables automatically.
 
 ---
 
@@ -102,6 +113,18 @@ All `/api/admin/**` routes require an `ADMIN` or `SUPER_ADMIN` JWT role. Admin u
 
 - **Order line items are frozen snapshots** (name, size, price, image) at the moment of purchase — editing or deleting a product later never rewrites order history.
 - **Pricing-sensitive values are always computed server-side** (cart subtotal, coupon discount, shipping) — the client never gets to supply a price.
-- **Stock is deducted at order placement and restored on cancellation.**
+- **Stock is deducted under database row locks at order placement and restored under locks on cancellation.**
+- **COD is enforced server-side against an active pincode explicitly configured for COD; it fails closed until delivery zones are configured.**
+- **Prepaid cancellations attempt the full gateway refund before cancelling and restoring stock.**
+- **Return completion is not recorded when a Razorpay refund fails. The current payment schema supports full refunds only; COD refund values are recorded only after the admin confirms an offline refund settlement.**
 - **COD orders auto-flip to `PAID`** when marked `DELIVERED`; Razorpay orders are confirmed via signature verification **and** a webhook fallback, so a closed browser tab can never leave an order stuck `PENDING` after money was actually captured.
 - **Soft-delete throughout** (`active = false`) for products/categories/coupons — nothing that's ever been part of an order disappears from the database.
+
+
+## Production readiness notes
+
+- A versioned baseline database migration is not present in this repository. Existing deployments must retain their existing schema. A fresh database is not ready for production merely by setting `ddl-auto: validate`; create and review a baseline migration against the approved schema, then test it against both an empty PostgreSQL database and a copy of the current database before a first production install.
+- Partial Razorpay refunds are intentionally rejected. The current persistence model stores one refund ID and no cumulative-refund ledger. Add that ledger and a versioned database migration before enabling partial refunds.
+- Set `whatsappNumber` in `apparel-frontend/src/environments/environment.prod.ts` to the store owner's WhatsApp number (digits only with country code) before the production frontend build. The Custom Order and Wholesale Order CTAs remain hidden while it is blank.
+- Set `RATE_LIMIT_TRUSTED_PROXIES` to the actual reverse-proxy peer IPs (comma separated) only when those proxies overwrite inbound `X-Forwarded-For`. Do not trust direct client forwarding headers.
+- The backend image activates the `prod` profile and listens on container port `8080`; provide all required production environment variables at runtime.

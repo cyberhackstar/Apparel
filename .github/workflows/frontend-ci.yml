@@ -1,0 +1,35 @@
+name: Frontend CI
+
+on:
+  pull_request:
+    paths:
+      - "apparel-frontend/**"
+      - ".github/workflows/frontend-ci.yml"
+  push:
+    branches: ["main", "hardening/**"]
+    paths:
+      - "apparel-frontend/**"
+      - ".github/workflows/frontend-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: yarn
+          cache-dependency-path: apparel-frontend/yarn.lock
+      - name: Install dependencies
+        working-directory: apparel-frontend
+        run: yarn install --frozen-lockfile
+      - name: Run frontend unit tests
+        working-directory: apparel-frontend
+        run: yarn test --watch=false
+      - name: Build Angular
+        working-directory: apparel-frontend
+        run: yarn build --configuration production

@@ -10,11 +10,11 @@ import com.ladiesapparel.order.Order;
 import com.ladiesapparel.order.OrderRepository;
 import com.ladiesapparel.order.OrderStatus;
 import com.ladiesapparel.order.PaymentStatus;
+import com.ladiesapparel.order.PaymentMethod;
 import com.ladiesapparel.payment.PaymentService;
 import com.ladiesapparel.returns.dto.CreateReturnRequest;
 import com.ladiesapparel.returns.dto.ReturnRequestResponse;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -28,7 +28,6 @@ import java.util.List;
 
 @Service
 @RequiredArgsConstructor
-@Slf4j
 public class ReturnService {
 
     private final ReturnRequestRepository returnRequestRepository;
@@ -121,7 +120,7 @@ public class ReturnService {
 
     @Transactional
     public ReturnRequestResponse complete(Long id, String adminNotes, BigDecimal refundAmount) {
-        ReturnRequest returnRequest = returnRequestRepository.findById(id)
+        ReturnRequest returnRequest = returnRequestRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> ApiException.notFound("Return request not found"));
 
         if (returnRequest.getStatus() != ReturnStatus.APPROVED) {
@@ -130,14 +129,24 @@ public class ReturnService {
 
         Order order = returnRequest.getOrder();
 
-        // trigger the actual gateway refund only for prepaid orders — COD refunds are settled
-        // offline (bank transfer) and just recorded here for bookkeeping
-        if (order.getPaymentStatus() == PaymentStatus.PAID) {
-            try {
-                paymentService.refundOrder(order.getOrderNumber());
-            } catch (Exception e) {
-                log.error("Automatic refund failed for order {}: {}. Admin can retry via the refund endpoint.",
-                        order.getOrderNumber(), e.getMessage());
+        BigDecimal finalRefundAmount = refundAmount;
+        if (order.getPaymentStatus() != PaymentStatus.PAID) {
+            throw ApiException.badRequest("Only paid orders can be completed as refunded returns");
+        }
+
+        if (order.getPaymentMethod() == PaymentMethod.RAZORPAY) {
+            // The current payment schema supports full refunds only. Validate the entered
+            // amount against the captured amount and require gateway success before completion.
+            paymentService.refundOrder(order.getOrderNumber(),
+                    finalRefundAmount != null ? finalRefundAmount : order.getGrandTotal());
+            if (finalRefundAmount == null) {
+                finalRefundAmount = order.getGrandTotal();
+            }
+        } else {
+            // COD has no gateway payment record. Admin confirms the offline transfer here.
+            if (finalRefundAmount == null || finalRefundAmount.signum() <= 0
+                    || finalRefundAmount.compareTo(order.getGrandTotal()) > 0) {
+                throw ApiException.badRequest("Enter a valid offline refund amount for this COD return");
             }
         }
 
@@ -146,20 +155,20 @@ public class ReturnService {
 
         returnRequest.setStatus(ReturnStatus.COMPLETED);
         returnRequest.setAdminNotes(adminNotes);
-        returnRequest.setRefundAmount(refundAmount);
+        returnRequest.setRefundAmount(finalRefundAmount);
         returnRequest.setResolvedAt(Instant.now());
         returnRequestRepository.save(returnRequest);
 
         notificationService.create(returnRequest.getUser(), "Return Completed",
                 "Your return for order " + order.getOrderNumber() + " has been processed"
-                        + (refundAmount != null ? ". Refund amount: Rs. " + refundAmount : "") + ".",
+                        + (finalRefundAmount != null ? ". Refund amount: Rs. " + finalRefundAmount : "") + ".",
                 NotificationType.ORDER_UPDATE, "/orders/" + order.getOrderNumber());
 
         return toResponse(returnRequest);
     }
 
     private ReturnRequest getRequestedOrThrow(Long id) {
-        ReturnRequest returnRequest = returnRequestRepository.findById(id)
+        ReturnRequest returnRequest = returnRequestRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> ApiException.notFound("Return request not found"));
         if (returnRequest.getStatus() != ReturnStatus.REQUESTED) {
             throw ApiException.badRequest("This return request has already been resolved");

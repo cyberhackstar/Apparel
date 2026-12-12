@@ -57,9 +57,9 @@ public class PaymentService {
                 .build();
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = ApiException.class)
     public void verifyPayment(VerifyPaymentRequest request) {
-        Payment payment = paymentRepository.findByRazorpayOrderId(request.getRazorpayOrderId())
+        Payment payment = paymentRepository.findByRazorpayOrderIdForUpdate(request.getRazorpayOrderId())
                 .orElseThrow(() -> ApiException.notFound("Payment record not found"));
 
         boolean valid = razorpayService.verifyPaymentSignature(
@@ -72,6 +72,15 @@ public class PaymentService {
             throw ApiException.badRequest("Payment verification failed. If money was deducted, it will be refunded automatically.");
         }
 
+        if (payment.getStatus() == PaymentTransactionStatus.REFUNDED) {
+            return; // idempotent retry after a late-capture refund
+        }
+        if (payment.getStatus() == PaymentTransactionStatus.SUCCESS) {
+            if (request.getRazorpayPaymentId().equals(payment.getRazorpayPaymentId())) {
+                return;
+            }
+            throw ApiException.conflict("A different payment has already been recorded for this Razorpay order");
+        }
         markPaymentSuccessful(payment, request.getRazorpayPaymentId());
     }
 
@@ -102,7 +111,7 @@ public class PaymentService {
         String razorpayOrderId = paymentEntity.optString("order_id");
         String razorpayPaymentId = paymentEntity.optString("id");
 
-        Payment payment = paymentRepository.findByRazorpayOrderId(razorpayOrderId).orElse(null);
+        Payment payment = paymentRepository.findByRazorpayOrderIdForUpdate(razorpayOrderId).orElse(null);
         if (payment == null) {
             log.warn("Webhook referenced unknown razorpayOrderId {}", razorpayOrderId);
             return;
@@ -110,14 +119,19 @@ public class PaymentService {
 
         switch (eventType) {
             case "payment.captured" -> {
-                if (payment.getStatus() != PaymentTransactionStatus.SUCCESS) {
+                if (payment.getStatus() != PaymentTransactionStatus.SUCCESS
+                        && payment.getStatus() != PaymentTransactionStatus.REFUNDED) {
                     markPaymentSuccessful(payment, razorpayPaymentId);
                 }
             }
             case "payment.failed" -> {
-                payment.setStatus(PaymentTransactionStatus.FAILED);
-                payment.setFailureReason(paymentEntity.optString("error_description", "Payment failed"));
-                paymentRepository.save(payment);
+                // Do not allow a delayed failure webhook to overwrite an already captured payment.
+                if (payment.getStatus() != PaymentTransactionStatus.SUCCESS
+                        && payment.getStatus() != PaymentTransactionStatus.REFUNDED) {
+                    payment.setStatus(PaymentTransactionStatus.FAILED);
+                    payment.setFailureReason(paymentEntity.optString("error_description", "Payment failed"));
+                    paymentRepository.save(payment);
+                }
             }
             default -> log.info("Unhandled webhook event type: {}", eventType);
         }
@@ -125,17 +139,32 @@ public class PaymentService {
 
     @Transactional
     public void refundOrder(String orderNumber) {
-        Order order = orderRepository.findByOrderNumber(orderNumber)
+        refundOrder(orderNumber, null);
+    }
+
+    /**
+     * The present payment table stores one refund ID and no cumulative refund ledger.
+     * Partial refunds are therefore rejected until a schema migration supports them.
+     */
+    @Transactional
+    public void refundOrder(String orderNumber, BigDecimal requestedAmount) {
+        Order order = orderRepository.findByOrderNumberForUpdate(orderNumber)
                 .orElseThrow(() -> ApiException.notFound("Order not found"));
 
         if (order.getPaymentStatus() != PaymentStatus.PAID) {
             throw ApiException.badRequest("Only paid orders can be refunded");
         }
 
-        Payment payment = paymentRepository.findTopByOrderOrderNumberOrderByCreatedAtDesc(orderNumber)
-                .orElseThrow(() -> ApiException.notFound("No payment record found for this order"));
+        Payment payment = paymentRepository.findTopByOrderOrderNumberAndStatusOrderByCreatedAtDesc(
+                        orderNumber, PaymentTransactionStatus.SUCCESS)
+                .orElseThrow(() -> ApiException.notFound("No captured payment record found for this order"));
 
-        String refundId = razorpayService.refundPayment(payment.getRazorpayPaymentId(), payment.getAmount());
+        BigDecimal amountToRefund = requestedAmount != null ? requestedAmount : payment.getAmount();
+        if (amountToRefund.signum() <= 0 || amountToRefund.compareTo(payment.getAmount()) != 0) {
+            throw ApiException.badRequest("Only a full refund equal to the captured payment amount is currently supported.");
+        }
+
+        String refundId = razorpayService.refundPayment(payment.getRazorpayPaymentId(), amountToRefund);
 
         payment.setStatus(PaymentTransactionStatus.REFUNDED);
         payment.setRefundId(refundId);
@@ -146,15 +175,30 @@ public class PaymentService {
     }
 
     private void markPaymentSuccessful(Payment payment, String razorpayPaymentId) {
-        payment.setRazorpayPaymentId(razorpayPaymentId);
-        payment.setStatus(PaymentTransactionStatus.SUCCESS);
-        paymentRepository.save(payment);
+        if (payment.getStatus() == PaymentTransactionStatus.SUCCESS
+                || payment.getStatus() == PaymentTransactionStatus.REFUNDED) {
+            return;
+        }
 
         Order order = payment.getOrder();
-        order.setPaymentStatus(PaymentStatus.PAID);
-        if (order.getStatus() == OrderStatus.PLACED) {
-            order.setStatus(OrderStatus.CONFIRMED);
+        payment.setRazorpayPaymentId(razorpayPaymentId);
+
+        // The browser can close or a webhook can be delayed while an unpaid order is
+        // cancelled. Never leave a successful capture attached to a cancelled/returned order.
+        if (order.getStatus() == OrderStatus.CANCELLED || order.getStatus() == OrderStatus.RETURNED) {
+            String refundId = razorpayService.refundPayment(razorpayPaymentId, payment.getAmount());
+            payment.setStatus(PaymentTransactionStatus.REFUNDED);
+            payment.setRefundId(refundId);
+            order.setPaymentStatus(PaymentStatus.REFUNDED);
+        } else {
+            payment.setStatus(PaymentTransactionStatus.SUCCESS);
+            order.setPaymentStatus(PaymentStatus.PAID);
+            if (order.getStatus() == OrderStatus.PLACED) {
+                order.setStatus(OrderStatus.CONFIRMED);
+            }
         }
+
+        paymentRepository.save(payment);
         orderRepository.save(order);
     }
 }

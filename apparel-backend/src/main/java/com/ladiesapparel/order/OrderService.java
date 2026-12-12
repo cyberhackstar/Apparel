@@ -18,6 +18,8 @@ import com.ladiesapparel.product.ProductImage;
 import com.ladiesapparel.product.ProductVariant;
 import com.ladiesapparel.product.ProductVariantRepository;
 import com.ladiesapparel.sms.SmsService;
+import com.ladiesapparel.serviceability.ServiceabilityService;
+import com.ladiesapparel.payment.PaymentService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.CacheEvict;
@@ -34,6 +36,8 @@ import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.time.ZoneId;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -51,6 +55,8 @@ public class OrderService {
     private final NotificationService notificationService;
     private final SmsService smsService;
     private final AuthenticatedUserProvider authenticatedUserProvider;
+    private final ServiceabilityService serviceabilityService;
+    private final PaymentService paymentService;
 
     @Value("${app.shipping.free-above:999}")
     private BigDecimal freeShippingAbove;
@@ -83,9 +89,17 @@ public class OrderService {
         Address address = addressRepository.findByIdAndUserId(request.getAddressId(), user.getId())
                 .orElseThrow(() -> ApiException.notFound("Delivery address not found"));
 
+        // Lock stock rows in deterministic order before validating or changing inventory.
+        List<Long> variantIds = cart.getItems().stream()
+                .map(item -> item.getProductVariant().getId())
+                .distinct()
+                .sorted()
+                .toList();
+        Map<Long, ProductVariant> lockedVariants = lockVariants(variantIds);
+
         // 1) Validate stock for every item BEFORE touching anything
         for (CartItem item : cart.getItems()) {
-            ProductVariant variant = item.getProductVariant();
+            ProductVariant variant = lockedVariants.get(item.getProductVariant().getId());
             if (!variant.isActive() || variant.getStockQuantity() < item.getQuantity()) {
                 throw ApiException.badRequest(
                         variant.getProduct().getName() + " (" + variant.getSize() + "/" + variant.getColor() +
@@ -95,11 +109,11 @@ public class OrderService {
 
         // 2) Compute pricing
         BigDecimal subtotal = cart.getItems().stream()
-                .map(this::lineTotal)
+                .map(item -> lineTotal(item, lockedVariants))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         BigDecimal gstAmount = cart.getItems().stream()
-                .map(this::gstPortionOfLine)
+                .map(item -> gstPortionOfLine(item, lockedVariants))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         BigDecimal discountAmount = BigDecimal.ZERO;
@@ -117,10 +131,17 @@ public class OrderService {
         BigDecimal grandTotal = amountAfterDiscount.add(shippingCharge);
 
         // 3) COD eligibility check
-        if (request.getPaymentMethod() == PaymentMethod.COD && grandTotal.compareTo(codMaxOrderValue) > 0) {
-            throw ApiException.badRequest(
-                    "Cash on Delivery is not available for orders above Rs. " + codMaxOrderValue +
-                            ". Please choose online payment.");
+        if (request.getPaymentMethod() == PaymentMethod.COD) {
+            if (grandTotal.compareTo(codMaxOrderValue) > 0) {
+                throw ApiException.badRequest(
+                        "Cash on Delivery is not available for orders above Rs. " + codMaxOrderValue +
+                                ". Please choose online payment.");
+            }
+            var delivery = serviceabilityService.check(address.getPincode());
+            if (!delivery.isServiceable() || !delivery.isCodAvailable()) {
+                throw ApiException.badRequest(
+                        "Cash on Delivery is not available for the selected delivery pincode. Please choose online payment or another address.");
+            }
         }
 
         // 4) Create the order + snapshot items, deduct stock
@@ -150,7 +171,7 @@ public class OrderService {
 
         List<OrderItem> orderItems = cart.getItems().stream()
                 .map(item -> {
-                    ProductVariant variant = item.getProductVariant();
+                    ProductVariant variant = lockedVariants.get(item.getProductVariant().getId());
                     var product = variant.getProduct();
 
                     String imageUrl = product.getImages().stream()
@@ -208,24 +229,23 @@ public class OrderService {
     })
     public OrderResponse cancelOrder(String orderNumber) {
         User user = authenticatedUserProvider.getCurrentUser();
-        Order order = orderRepository.findByOrderNumberAndUserId(orderNumber, user.getId())
+        Order order = orderRepository.findByOrderNumberAndUserIdForUpdate(orderNumber, user.getId())
                 .orElseThrow(() -> ApiException.notFound("Order not found"));
 
         if (!CANCELLABLE_STATUSES.contains(order.getStatus())) {
             throw ApiException.badRequest("This order can no longer be cancelled");
         }
 
-        // restore stock
-        for (OrderItem item : order.getItems()) {
-            ProductVariant variant = item.getProductVariant();
-            variant.setStockQuantity(variant.getStockQuantity() + item.getQuantity());
-            variantRepository.save(variant);
+        if (order.getPaymentStatus() == PaymentStatus.PAID
+                && order.getPaymentMethod() == PaymentMethod.RAZORPAY) {
+            // Do not cancel or restore inventory unless the gateway refund succeeds.
+            paymentService.refundOrder(order.getOrderNumber());
         }
 
+        restoreStock(order);
+
         order.setStatus(OrderStatus.CANCELLED);
-        // Note: if paymentStatus was PAID (Razorpay), trigger a refund via
-        // POST /api/admin/payments/refund/{orderNumber} — not done automatically here
-        // so an admin can review before money moves.
+        // Any required prepaid refund has succeeded before stock restoration and cancellation are saved.
         orderRepository.save(order);
 
         emailService.sendOrderStatusUpdateEmail(user.getEmail(), order.getOrderNumber(), "Cancelled");
@@ -280,13 +300,41 @@ public class OrderService {
     @Caching(evict = {
             @CacheEvict(cacheNames = "dashboardSummary", allEntries = true),
             @CacheEvict(cacheNames = "topProducts", allEntries = true),
+            @CacheEvict(cacheNames = "lowStock", allEntries = true),
     })
     public OrderResponse updateStatus(String orderNumber, OrderStatus newStatus) {
-        Order order = orderRepository.findByOrderNumber(orderNumber)
+        Order order = orderRepository.findByOrderNumberForUpdate(orderNumber)
                 .orElseThrow(() -> ApiException.notFound("Order not found"));
 
-        if (order.getStatus() == OrderStatus.CANCELLED || order.getStatus() == OrderStatus.DELIVERED) {
+        if (newStatus == null) {
+            throw ApiException.badRequest("A new order status is required");
+        }
+        if (order.getStatus() == OrderStatus.CANCELLED || order.getStatus() == OrderStatus.DELIVERED
+                || order.getStatus() == OrderStatus.RETURNED) {
             throw ApiException.badRequest("Cannot change status of a " + order.getStatus() + " order");
+        }
+
+        if (newStatus == OrderStatus.CANCELLED) {
+            if (!CANCELLABLE_STATUSES.contains(order.getStatus())) {
+                throw ApiException.badRequest("Only placed or confirmed orders can be cancelled");
+            }
+            if (order.getPaymentStatus() == PaymentStatus.PAID
+                    && order.getPaymentMethod() == PaymentMethod.RAZORPAY) {
+                paymentService.refundOrder(order.getOrderNumber());
+            } else if (order.getPaymentStatus() == PaymentStatus.PAID) {
+                throw ApiException.badRequest("Confirm the offline COD refund before cancelling this paid order");
+            }
+            restoreStock(order);
+        } else if (!isNextStatus(order.getStatus(), newStatus)) {
+            throw ApiException.badRequest("Invalid order status transition from "
+                    + order.getStatus() + " to " + newStatus);
+        }
+
+        if (order.getPaymentMethod() == PaymentMethod.RAZORPAY
+                && order.getPaymentStatus() != PaymentStatus.PAID
+                && (newStatus == OrderStatus.PACKED || newStatus == OrderStatus.SHIPPED
+                    || newStatus == OrderStatus.OUT_FOR_DELIVERY || newStatus == OrderStatus.DELIVERED)) {
+            throw ApiException.badRequest("Prepaid orders must be paid before dispatch or delivery");
         }
 
         order.setStatus(newStatus);
@@ -299,15 +347,14 @@ public class OrderService {
         }
 
         // marks the start of the return/exchange eligibility window
-        if (newStatus == OrderStatus.DELIVERED) {
+        if (newStatus == OrderStatus.DELIVERED && order.getDeliveredAt() == null) {
             order.setDeliveredAt(Instant.now());
         }
 
         orderRepository.save(order);
 
-        // Keep the customer in the loop for the milestones that actually matter to them
-        if (newStatus == OrderStatus.SHIPPED || newStatus == OrderStatus.OUT_FOR_DELIVERY
-                || newStatus == OrderStatus.DELIVERED || newStatus == OrderStatus.CANCELLED) {
+        // The feature specification requires a customer notification for every status change.
+        {
             emailService.sendOrderStatusUpdateEmail(order.getUser().getEmail(), order.getOrderNumber(), newStatus.name());
             smsService.sendOrderStatusSms(order.getRecipientPhone(), order.getOrderNumber(), newStatus.name().replace('_', ' '));
             notificationService.create(order.getUser(), "Order Update",
@@ -320,19 +367,54 @@ public class OrderService {
 
     // ---------- Helpers ----------
 
-    private BigDecimal lineTotal(CartItem item) {
-        ProductVariant variant = item.getProductVariant();
+    private BigDecimal lineTotal(CartItem item, Map<Long, ProductVariant> lockedVariants) {
+        ProductVariant variant = lockedVariants.get(item.getProductVariant().getId());
         BigDecimal unitPrice = variant.getProduct().getBasePrice().add(variant.getAdditionalPrice());
         return unitPrice.multiply(BigDecimal.valueOf(item.getQuantity()));
     }
 
     /** Extracts the GST portion of a line total, assuming basePrice is GST-inclusive. Informational only — not added to grandTotal. */
-    private BigDecimal gstPortionOfLine(CartItem item) {
-        BigDecimal line = lineTotal(item);
-        BigDecimal gstPercent = item.getProductVariant().getProduct().getGstPercentage();
+    private BigDecimal gstPortionOfLine(CartItem item, Map<Long, ProductVariant> lockedVariants) {
+        BigDecimal line = lineTotal(item, lockedVariants);
+        BigDecimal gstPercent = lockedVariants.get(item.getProductVariant().getId()).getProduct().getGstPercentage();
         BigDecimal divisor = BigDecimal.ONE.add(gstPercent.divide(BigDecimal.valueOf(100), 4, RoundingMode.HALF_UP));
         BigDecimal basePortion = line.divide(divisor, 2, RoundingMode.HALF_UP);
         return line.subtract(basePortion);
+    }
+
+    private Map<Long, ProductVariant> lockVariants(List<Long> variantIds) {
+        Map<Long, ProductVariant> locked = new HashMap<>();
+        for (Long id : variantIds) {
+            ProductVariant variant = variantRepository.findByIdForUpdate(id)
+                    .orElseThrow(() -> ApiException.notFound("A product variant in your cart no longer exists"));
+            locked.put(id, variant);
+        }
+        return locked;
+    }
+
+    private void restoreStock(Order order) {
+        List<Long> ids = order.getItems().stream()
+                .map(item -> item.getProductVariant().getId())
+                .distinct()
+                .sorted()
+                .toList();
+        Map<Long, ProductVariant> locked = lockVariants(ids);
+        for (OrderItem item : order.getItems()) {
+            ProductVariant variant = locked.get(item.getProductVariant().getId());
+            variant.setStockQuantity(variant.getStockQuantity() + item.getQuantity());
+            variantRepository.save(variant);
+        }
+    }
+
+    private boolean isNextStatus(OrderStatus current, OrderStatus next) {
+        return switch (current) {
+            case PLACED -> next == OrderStatus.CONFIRMED;
+            case CONFIRMED -> next == OrderStatus.PACKED;
+            case PACKED -> next == OrderStatus.SHIPPED;
+            case SHIPPED -> next == OrderStatus.OUT_FOR_DELIVERY;
+            case OUT_FOR_DELIVERY -> next == OrderStatus.DELIVERED;
+            default -> false;
+        };
     }
 
     private String generateUniqueOrderNumber() {

@@ -14,6 +14,7 @@ import java.time.temporal.ChronoUnit;
 public class OtpService {
 
     private final OtpVerificationRepository otpRepository;
+    private final OtpAttemptService otpAttemptService;
 
     @Value("${app.otp.expiry-minutes}")
     private int otpExpiryMinutes;
@@ -63,8 +64,9 @@ public class OtpService {
         }
 
         if (!otp.getOtpCode().equals(enteredCode)) {
-            otp.setAttemptCount(otp.getAttemptCount() + 1);
-            otpRepository.save(otp);
+            // Commit the failed-attempt counter outside the caller's transaction, which
+            // is expected to roll back when the validation exception is thrown.
+            otpAttemptService.recordFailedAttempt(otp.getId());
             throw ApiException.badRequest("Incorrect OTP");
         }
 

@@ -9,6 +9,7 @@ import { Banner } from '../../core/models/banner.model';
 import { Category } from '../../core/models/category.model';
 import { Product } from '../../core/models/product.model';
 import { ProductCardComponent } from '../../shared/components/product-card/product-card.component';
+import { environment } from '../../../environments/environment';
 
 @Component({
   selector: 'app-home',
@@ -22,6 +23,20 @@ export class HomeComponent implements OnInit {
   newArrivals = signal<Product[]>([]);
   bestsellers = signal<Product[]>([]);
   activeSlide = signal(0);
+  readonly whatsappNumber = environment.whatsappNumber;
+
+  get customOrderUrl(): string {
+    return this.whatsappUrl('Hello! I would like to enquire about a custom / made-to-measure order.');
+  }
+
+  get wholesaleOrderUrl(): string {
+    return this.whatsappUrl('Hello! I would like to enquire about a wholesale / bulk order.');
+  }
+
+  private whatsappUrl(message: string): string {
+    const number = this.whatsappNumber.replace(/\\D/g, '');
+    return `https://wa.me/${number}?text=${encodeURIComponent(message)}`;
+  }
 
   constructor(
     private bannerService: BannerService,

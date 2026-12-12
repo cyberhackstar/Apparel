@@ -1,0 +1,60 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:appareltest;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    open-in-view: false
+    show-sql: false
+  cache:
+    type: simple
+  mail:
+    host: localhost
+    port: 2525
+
+app:
+  jwt:
+    secret: test-only-signing-secret-that-is-at-least-32-bytes-long
+    access-token-expiration-ms: 86400000
+    refresh-token-expiration-ms: 604800000
+  mail:
+    from: test@example.invalid
+  super-admin:
+    full-name: Test Super Admin
+    email: super-admin@example.invalid
+    password: TestOnly-Password-123!
+    phone: "9000000000"
+  otp:
+    expiry-minutes: 10
+    length: 6
+  cors:
+    allowed-origins: http://localhost:4200
+  shipping:
+    free-above: 999
+    flat-charge: 79
+  cod:
+    max-order-value: 5000
+  returns:
+    window-days: 7
+
+cloudinary:
+  cloud-name: test-cloud
+  api-key: test-key
+  api-secret: test-secret
+
+razorpay:
+  key-id: rzp_test_dummy
+  key-secret: test-secret
+  webhook-secret: test-webhook-secret
+
+google:
+  client-id: test-google-client-id
+
+msg91:
+  enabled: false
+  auth-key: test-key
+  sender-id: TESTID
+  route: "4"
